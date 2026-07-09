@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=1280, initial-scale=1.0">
+    <title>OV‑board</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #000;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; width: 100vw; overflow: hidden;
+            font-family: 'Segoe UI', 'Frutiger', 'Arial Rounded', sans-serif;
+        }
+        .screen {
+            width: 1280px; height: 720px; background: #fff;
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        .top-bar {
+            height: 11%; background: #0078C8;
+            display: flex; align-items: center; padding: 0 30px;
+            color: #fff;
+        }
+        .bus-icon {
+            width: 55px; height: 55px;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .bus-icon svg {
+            width: 48px; height: 48px;
+            fill: none; stroke: #fff; stroke-width: 3;
+            stroke-linecap: round; stroke-linejoin: round;
+        }
+        .line-num {
+            font-size: 60px; font-weight: 900; margin-left: 15px;
+        }
+        .destination {
+            flex: 1; text-align: center;
+            font-size: 64px; font-weight: 700;
+        }
+        .clock {
+            font-size: 68px; font-weight: 700; margin-right: 35px;
+        }
+        .col-bar {
+            height: 50px; background: #D9D9D9;
+            display: flex; align-items: center; padding: 0 30px;
+            font-size: 28px; font-weight: 700; color: #000;
+        }
+        .col-time { width: 230px; }
+        .col-stop { flex: 1; }
+        .col-transfer { width: 280px; text-align: right; }
+        .stop-area { flex: 1; overflow-y: auto; display: flex; }
+        .route-col {
+            width: 60px; position: relative; margin-left: 30px;
+        }
+        .route-line {
+            position: absolute; left: 11px; top: 0; bottom: 0;
+            width: 4px; background: #008C5A;
+        }
+        .stop-dot {
+            position: absolute; left: 0; width: 26px; height: 26px;
+            border-radius: 50%; background: #fff;
+            border: 4px solid #008C5A;
+            transform: translate(-50%, -50%);
+            z-index: 2;
+        }
+        .stop-dot.last {
+            width: 26px; height: 26px;
+            border: 4px solid #008C5A;
+            background: #008C5A;
+        }
+        .dashed-line {
+            position: absolute; left: 13px; width: 0;
+            border-left: 2px dashed #008C5A;
+            z-index: 1;
+        }
+        .stops-list { flex: 1; padding: 0; }
+        .stop-row {
+            display: flex; align-items: center;
+            height: 80px; padding-left: 30px; position: relative;
+        }
+        .stop-row:nth-child(odd) { background: #FFFFFF; }
+        .stop-row:nth-child(even) { background: #EEF5FC; }
+        .stop-row.active { background: #e6f2ff; }
+        .stop-time {
+            width: 230px; font-size: 50px; font-weight: 400; color: #000;
+        }
+        .stop-row.active .stop-time { font-weight: 700; }
+        .stop-name {
+            flex: 1; font-size: 46px; font-weight: 400; color: #000;
+        }
+        .stop-row.active .stop-name { font-weight: 700; }
+        .transfer-icons {
+            width: 280px; text-align: right; padding-right: 30px;
+            display: flex; justify-content: flex-end; gap: 20px;
+            align-items: center;
+        }
+        .divider { height: 2px; background: #BDBDBD; }
+        .footer {
+            height: 40px; display: flex; align-items: center;
+            padding: 0 30px; font-size: 28px; color: #000;
+        }
+        .page-num { flex: 1; }
+        .logo {
+            width: 180px; display: flex; justify-content: flex-end;
+            font-weight: 700; font-size: 24px; color: #555;
+        }
+    </style>
+</head>
+<body>
+<div class="screen">
+    <div class="top-bar">
+        <div class="bus-icon">
+            <svg viewBox="0 0 24 24">
+                <rect x="4" y="3" width="16" height="14" rx="3"/>
+                <circle cx="7" cy="20" r="2"/>
+                <circle cx="17" cy="20" r="2"/>
+                <line x1="7" y1="7" x2="17" y2="7"/>
+                <line x1="7" y1="11" x2="17" y2="11"/>
+            </svg>
+        </div>
+        <div class="line-num" id="lineNumber">54</div>
+        <div class="destination" id="destination">Halte Busdepot</div>
+        <div class="clock" id="clock">--:--</div>
+    </div>
+    <div class="col-bar">
+        <div class="col-time">Tijd</div>
+        <div class="col-stop">Halte</div>
+        <div class="col-transfer">Overstap</div>
+    </div>
+    <div style="display: flex; flex: 1; overflow: hidden;">
+        <div class="route-col" id="routeCol">
+            <div class="route-line" id="routeLine"></div>
+        </div>
+        <div class="stops-list" id="stopsList"></div>
+    </div>
+    <div class="divider"></div>
+    <div class="footer">
+        <div class="page-num">1/1</div>
+        <div class="logo">ARRIVA</div>
+    </div>
+</div>
+
+<script>
+const SERVER = location.origin;
+let currentLine = '54', currentStops = [], currentStopIndex = -1, plannedStart = null, actualStart = null;
+
+async function fetchState() {
+    try {
+        const res = await fetch(SERVER + '/api/state');
+        const state = await res.json();
+        if (!state || !state.line) return;
+        if (state.line !== currentLine) currentLine = state.line;
+        currentStopIndex = state.stopIndex;
+        plannedStart = state.plannedStart ? new Date(state.plannedStart) : null;
+        actualStart = state.actualStart ? new Date(state.actualStart) : null;
+        if (state.stops && state.stops.length) currentStops = state.stops;
+        render();
+    } catch(e) {}
+}
+
+function fmtTime(d) {
+    if (!d) return '--:--';
+    return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+
+function render() {
+    document.getElementById('lineNumber').textContent = currentLine;
+    const dest = currentStops.length > 0 ? currentStops[currentStops.length-1].name : 'Onbekend';
+    document.getElementById('destination').textContent = dest;
+    const now = new Date();
+    document.getElementById('clock').textContent = String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0');
+    const getPlannedTime = (idx) => {
+        const ref = actualStart || plannedStart;
+        if (!ref) return null;
+        const offset = currentStops[idx]?.offset ?? idx * 2;
+        return new Date(ref.getTime() + offset * 60000);
+    };
+    const list = document.getElementById('stopsList');
+    list.innerHTML = '';
+    const routeCol = document.getElementById('routeCol');
+    routeCol.innerHTML = '<div class="route-line" id="routeLine"></div>';
+    if (currentStops.length === 0) return;
+    const activeStops = currentStops.filter(s => s.type !== 'garage');
+    let activeIndex = currentStopIndex >= 0 ? currentStopIndex - 1 : -1;
+    if (activeIndex < 0 && actualStart) activeIndex = 0;
+    activeStops.forEach((stop, i) => {
+        const row = document.createElement('div');
+        row.className = 'stop-row';
+        if (i === activeIndex) row.classList.add('active');
+        const planned = getPlannedTime(currentStops.indexOf(stop));
+        const timeStr = planned ? fmtTime(planned) : '--:--';
+        row.innerHTML = '<div class="stop-time">'+timeStr+'</div><div class="stop-name">'+stop.name+'</div><div class="transfer-icons"></div>';
+        list.appendChild(row);
+        const dot = document.createElement('div');
+        dot.className = 'stop-dot';
+        if (i === activeStops.length-1) dot.classList.add('last');
+        dot.style.top = (i * 80 + 40) + 'px';
+        routeCol.appendChild(dot);
+        if (i === activeStops.length-2) {
+            const dash = document.createElement('div');
+            dash.className = 'dashed-line';
+            dash.style.top = ((i+1)*80 - 10) + 'px';
+            dash.style.height = '20px';
+            routeCol.appendChild(dash);
+        }
+    });
+    if (activeIndex >= 0) {
+        const rows = list.querySelectorAll('.stop-row');
+        if (rows[activeIndex]) rows[activeIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+}
+
+setInterval(fetchState, 1000);
+fetchState();
+</script>
+</body>
+</html>
